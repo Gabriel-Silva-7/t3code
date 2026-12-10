@@ -240,6 +240,7 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
     let previousAuthFailure: RemoteEnvironmentRequestError | undefined;
     for (;;) {
       let authorization = input.prepared.httpAuthorization;
+      const isPrimaryTarget = input.prepared.target?._tag === "PrimaryConnectionTarget";
       const authFetchError = (cause: unknown) =>
         new RemoteEnvironmentAuthFetchError({
           ...translatableMessage(msg("Could not authorize the environment request.")),
@@ -275,7 +276,7 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
         }
       } else if (
         authorization?._tag === "Bearer" &&
-        input.prepared.target._tag === "PrimaryConnectionTarget" &&
+        isPrimaryTarget &&
         Option.isSome(primaryAuth)
       ) {
         if (rejectedAccessToken !== undefined && previousAuthFailure !== undefined) {
@@ -336,7 +337,7 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
           }
           if (
             authorization?._tag === "Bearer" &&
-            input.prepared.target._tag === "PrimaryConnectionTarget" &&
+            isPrimaryTarget &&
             Option.isSome(primaryAuth) &&
             primaryAuth.value.refreshBearerToken !== undefined
           ) {
@@ -356,7 +357,7 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
           authorization?._tag === "Dpop"
             ? authorization.accessToken
             : authorization?._tag === "Bearer" &&
-                input.prepared.target._tag === "PrimaryConnectionTarget" &&
+                isPrimaryTarget &&
                 Option.isSome(primaryAuth) &&
                 primaryAuth.value.refreshBearerToken !== undefined
               ? authorization.token
