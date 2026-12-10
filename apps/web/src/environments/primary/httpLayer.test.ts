@@ -82,4 +82,110 @@ describe("primary environment HTTP layer", { concurrent: false }, () => {
       expect(request.headers.get("authorization")).toBe("Bearer desktop-bearer-token");
     }).pipe(Effect.provide(PrimaryEnvironmentHttpLayer.layerForCurrentOrigin()));
   });
+
+  it.effect("refreshes the desktop bearer token once on 401 and retries", () => {
+    const tokenCalls: Array<{ readonly rejectedToken?: string } | undefined> = [];
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const auth = request.headers.get("authorization");
+      return Promise.resolve(
+        new Response(null, { status: auth === "Bearer desktop-bearer-token-2" ? 200 : 401 }),
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        location: { origin: "t3code://app" },
+        desktopBridge: {
+          getLocalEnvironmentBearerToken: (options?: { readonly rejectedToken?: string }) => {
+            tokenCalls.push(options);
+            return Promise.resolve(
+              options?.rejectedToken === "desktop-bearer-token-1"
+                ? "desktop-bearer-token-2"
+                : "desktop-bearer-token-1",
+            );
+          },
+        } as unknown as DesktopBridge,
+      },
+    });
+
+    return Effect.gen(function* () {
+      const first = yield* HttpClient.get("http://127.0.0.1:3773/api/connect/link-state");
+      expect(first.status).toBe(200);
+      expect(tokenCalls).toEqual([undefined, { rejectedToken: "desktop-bearer-token-1" }]);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+
+      // Subsequent requests reuse the refreshed token without another bridge IPC call.
+      const second = yield* HttpClient.get("http://127.0.0.1:3773/api/connect/link-state");
+      expect(second.status).toBe(200);
+      expect(tokenCalls).toHaveLength(2);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      const thirdRequest = new Request(fetchMock.mock.calls[2]?.[0], fetchMock.mock.calls[2]?.[1]);
+      expect(thirdRequest.headers.get("authorization")).toBe("Bearer desktop-bearer-token-2");
+    }).pipe(Effect.provide(PrimaryEnvironmentHttpLayer.layerForCurrentOrigin()));
+  });
+
+  it.effect("deduplicates concurrent 401 refreshes and stops after a single retry", () => {
+    const refreshStarted = createSignal<void>();
+    const refreshRelease = createSignal<string>();
+    const tokenCalls: Array<{ readonly rejectedToken?: string } | undefined> = [];
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const auth = request.headers.get("authorization");
+      if (request.url.endsWith("/always-401")) {
+        return Promise.resolve(new Response(null, { status: 401 }));
+      }
+      return Promise.resolve(
+        new Response(null, { status: auth === "Bearer desktop-bearer-token-2" ? 200 : 401 }),
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        location: { origin: "t3code://app" },
+        desktopBridge: {
+          getLocalEnvironmentBearerToken: (options?: { readonly rejectedToken?: string }) => {
+            tokenCalls.push(options);
+            if (options?.rejectedToken === undefined) {
+              return Promise.resolve("desktop-bearer-token-1");
+            }
+            if (options.rejectedToken === "desktop-bearer-token-1") {
+              refreshStarted.resolve(undefined);
+              return refreshRelease.promise;
+            }
+            return Promise.resolve("desktop-bearer-token-3");
+          },
+        } as unknown as DesktopBridge,
+      },
+    });
+
+    return Effect.gen(function* () {
+      const pairFiber = yield* Effect.all(
+        [
+          HttpClient.get("http://127.0.0.1:3773/api/connect/link-state"),
+          HttpClient.get("http://127.0.0.1:3773/api/connect/link-state"),
+        ],
+        { concurrency: "unbounded" },
+      ).pipe(Effect.forkChild);
+
+      yield* Effect.promise(() => refreshStarted.promise);
+      refreshRelease.resolve("desktop-bearer-token-2");
+      const [first, second] = yield* Fiber.join(pairFiber);
+      expect(first.status).toBe(200);
+      expect(second.status).toBe(200);
+      expect(tokenCalls).toEqual([undefined, { rejectedToken: "desktop-bearer-token-1" }]);
+
+      const stillRejected = yield* HttpClient.get("http://127.0.0.1:3773/always-401");
+      expect(stillRejected.status).toBe(401);
+      expect(tokenCalls).toEqual([
+        undefined,
+        { rejectedToken: "desktop-bearer-token-1" },
+        { rejectedToken: "desktop-bearer-token-2" },
+      ]);
+      // 4 calls for the deduplicated pair + 2 calls (initial + 1 retry) for /always-401.
+      expect(fetchMock).toHaveBeenCalledTimes(6);
+    }).pipe(Effect.provide(PrimaryEnvironmentHttpLayer.layerForCurrentOrigin()));
+  });
 });
