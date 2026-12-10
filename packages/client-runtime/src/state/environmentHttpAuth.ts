@@ -278,7 +278,7 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
         input.prepared.target._tag === "PrimaryConnectionTarget" &&
         Option.isSome(primaryAuth)
       ) {
-        if (rejectedAccessToken !== undefined) {
+        if (rejectedAccessToken !== undefined && previousAuthFailure !== undefined) {
           const refreshed =
             primaryAuth.value.refreshBearerToken === undefined
               ? Option.none<string>()
@@ -286,7 +286,7 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
                   .refreshBearerToken(rejectedAccessToken)
                   .pipe(Effect.mapError(authFetchError));
           if (Option.isNone(refreshed) || refreshed.value === rejectedAccessToken) {
-            return yield* previousAuthFailure!;
+            return yield* previousAuthFailure;
           }
           authorization = { _tag: "Bearer", token: refreshed.value };
         } else {

@@ -119,15 +119,19 @@ const makePrimaryBroker = Effect.fn("clientRuntime.connection.broker.makePrimary
         connectionMethod: "direct",
       });
 
+    const refreshBearerToken = auth.refreshBearerToken;
     const authorized = yield* authorizeWithBearer(bearerToken.value).pipe(
       Effect.catchIf(
         (error) =>
           error._tag === "ConnectionBlockedError" &&
           error.reason === "authentication" &&
-          auth.refreshBearerToken !== undefined,
+          refreshBearerToken !== undefined,
         (error) =>
           Effect.gen(function* () {
-            const refreshed = yield* auth.refreshBearerToken!(bearerToken.value);
+            if (refreshBearerToken === undefined) {
+              return yield* error;
+            }
+            const refreshed = yield* refreshBearerToken(bearerToken.value);
             if (Option.isNone(refreshed) || refreshed.value === bearerToken.value) {
               return yield* error;
             }

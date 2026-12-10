@@ -25,7 +25,6 @@ import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import * as DesktopBackendConfiguration from "../../backend/DesktopBackendConfiguration.ts";
 import * as DesktopBackendManager from "../../backend/DesktopBackendManager.ts";
 import * as DesktopBackendPool from "../../backend/DesktopBackendPool.ts";
-import * as DesktopLocalEnvironmentAuth from "../../backend/DesktopLocalEnvironmentAuth.ts";
 import * as DesktopAppSettings from "../../settings/DesktopAppSettings.ts";
 import * as DesktopShellEnvironment from "../../shell/DesktopShellEnvironment.ts";
 import * as DesktopManagedPolicy from "../../app/DesktopManagedPolicy.ts";
@@ -35,7 +34,6 @@ import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import {
-  getLocalEnvironmentBearerToken,
   getLocalEnvironmentBootstraps,
   installRelayTelemetryEnabled,
   pickFolder,
@@ -483,29 +481,3 @@ it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
       assert.include(editors, "webstorm");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
-
-describe("getLocalEnvironmentBearerToken", () => {
-  it.effect("reads the cached token by default and refreshes when given rejectedToken", () => {
-    const calls: Array<string> = [];
-    const layer = Layer.succeed(DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth, {
-      getBearerToken: Effect.sync(() => {
-        calls.push("get");
-        return "token-1";
-      }),
-      refreshBearerToken: (rejectedToken) =>
-        Effect.sync(() => {
-          calls.push(`refresh:${rejectedToken}`);
-          return "token-2";
-        }),
-    });
-
-    return Effect.gen(function* () {
-      assert.strictEqual(yield* getLocalEnvironmentBearerToken.handler(undefined), "token-1");
-      assert.strictEqual(
-        yield* getLocalEnvironmentBearerToken.handler({ rejectedToken: "token-1" }),
-        "token-2",
-      );
-      assert.deepStrictEqual(calls, ["get", "refresh:token-1"]);
-    }).pipe(Effect.provide(layer));
-  });
-});

@@ -402,13 +402,11 @@ export const DesktopEnvironmentBootstrapSchema = Schema.Struct({
   bootstrapToken: Schema.optionalKey(Schema.String),
 });
 
-export interface DesktopLocalEnvironmentBearerTokenOptions {
-  readonly rejectedToken?: string;
-}
-
 export const DesktopLocalEnvironmentBearerTokenOptionsSchema = Schema.Struct({
-  rejectedToken: Schema.optional(Schema.String),
+  rejectedToken: Schema.optionalKey(Schema.String),
 });
+export type DesktopLocalEnvironmentBearerTokenOptions =
+  typeof DesktopLocalEnvironmentBearerTokenOptionsSchema.Type;
 
 export const DesktopSshEnvironmentTargetSchema = Schema.Struct({
   alias: Schema.String,
